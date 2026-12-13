@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.8
+// @version      1.0.9
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -63,47 +63,12 @@
   }
 
   function getSortDropdownList() {
-    // Element UI renders its dropdown in a portal under document.body,
-    // not inside .el-select. Resolve the popup from the Sort control's
-    // aria-controls/aria-owns relationship first.
-    const group = getSortGroup();
-    if (!group) return null;
-    const select = group.querySelector('.el-select');
-    if (!select) return null;
-
-    const input = select.querySelector('.el-input__inner, [role="combobox"]');
-    const controlledIds = [
-      input?.getAttribute('aria-controls'),
-      input?.getAttribute('aria-owns')
-    ].filter(Boolean).flatMap(value => value.split(/\\s+/));
-
-    for (const id of controlledIds) {
-      const controlled = document.getElementById(id);
-      const list = controlled?.matches('.el-select-dropdown__list')
-        ? controlled
-        : controlled?.querySelector('.el-select-dropdown__list');
-      if (list) {
-        sortDropdownElement = list.closest('.el-select-dropdown') || list;
-        return list;
-      }
-    }
-
-    // Fallback: only consider a currently visible Element UI popup while
-    // the Sort control has just been opened. Other closed filter popups
-    // are ignored; no option-label scanning is used.
-    const visiblePopups = [...document.querySelectorAll('.el-select-dropdown')]
-      .filter(dropdown => {
-        const style = getComputedStyle(dropdown);
-        return style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          dropdown.getBoundingClientRect().width > 0 &&
-          dropdown.getBoundingClientRect().height > 0;
-      });
-    if (visiblePopups.length !== 1) return null;
-
-    const list = visiblePopups[0].querySelector('.el-select-dropdown__list');
+    // The Sort click handler marks the native panel as active. Element UI
+    // mounts that panel under document.body, so append directly to its list.
+    if (!sortDropdownOpen) return null;
+    const list = document.querySelector('.el-select-dropdown__list');
     if (!list) return null;
-    sortDropdownElement = visiblePopups[0];
+    sortDropdownElement = list.closest('.el-select-dropdown') || list;
     return list;
   }
 
