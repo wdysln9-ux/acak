@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.3
+// @version      1.0.4
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -45,31 +45,22 @@
   }
 
   function getSortGroup() {
-    // AniList has changed parts of its filter markup over time. Prefer the
-    // known filter-group structure, but do not depend on one exact header node.
-    for (const group of document.querySelectorAll('.filter-group, [class*="filter-group"]')) {
-      const heading = group.querySelector('.group-header, .filter-title, label, h3, h4');
-      const headingText = heading?.textContent?.trim().toLowerCase() || '';
-      if (/^(sort|sort by|urutkan|urutkan berdasarkan)$/.test(headingText)) return group;
-      if (!heading && /(^|\s)(sort|sort by)(\s|$)/i.test(group.textContent || '')) return group;
-    }
-
-    // Fallback: locate a visible Sort label and walk up to its filter container.
-    for (const node of document.querySelectorAll('label, h3, h4, .group-header, .filter-title, span')) {
-      const value = node.textContent?.trim().toLowerCase();
-      if (value === 'sort' || value === 'sort by' || value === 'urutkan') {
-        const group = node.closest('.filter-group, [class*="filter-group"], .filter, .filter-wrap');
-        if (group) return group;
-      }
+    // AniList's filter panel uses .filter-group > .group-header.
+    // Read the header specifically; searching every label inside the group
+    // can accidentally match a child control instead of the Sort heading.
+    for (const group of document.querySelectorAll('.filter-group')) {
+      const header = group.querySelector('.group-header');
+      const value = header?.textContent?.trim().toLowerCase();
+      if (value === 'sort' || value === 'urutkan') return group;
     }
     return null;
   }
 
   function isSortGroup(group) {
-    if (!group) return false;
-    const text = (group.querySelector('.group-header, .filter-title, label, h3, h4')?.textContent
-      || group.textContent || '').trim().toLowerCase();
-    return /(^|\\b)(sort|sort by|urutkan|pengurutan)(\\b|$)/i.test(text);
+    if (!group?.classList?.contains('filter-group')) return false;
+    const header = group.querySelector('.group-header');
+    const value = header?.textContent?.trim().toLowerCase();
+    return value === 'sort' || value === 'urutkan';
   }
 
   function updateSortLabel() {
@@ -84,17 +75,14 @@
 
   function injectRandomOption() {
     if (!sortDropdownOpen || !supportedRoute()) return;
-    const lists = document.querySelectorAll(
-      '.el-select-dropdown__list, [role="listbox"], .el-scrollbar__view'
-    );
-    for (const list of lists) {
-      if (list.querySelector('[data-acak-option="true"]')) continue;
-      const optionText = [...list.querySelectorAll('.el-select-dropdown__item, [role="option"], li')]
-        .map(option => option.textContent?.trim().toLowerCase() || '')
-        .join(' ');
-      const hasSortChoices = /popularity|popularitas|score|rating|skor|title|judul|trending|favorites|favorit/i
-        .test(optionText || list.textContent || '');
-      if (!hasSortChoices) continue;
+
+    // Element UI teleports its popup under document.body. Only inspect the
+    // currently visible select popup, not hidden dropdowns belonging to filters.
+    const dropdowns = document.querySelectorAll('.el-select-dropdown');
+    for (const dropdown of dropdowns) {
+      if (dropdown.getClientRects().length === 0 || dropdown.style.display === 'none') continue;
+      const list = dropdown.querySelector('.el-select-dropdown__list');
+      if (!list || list.querySelector('[data-acak-option="true"]')) continue;
 
       const item = document.createElement('li');
       item.className = 'el-select-dropdown__item';
@@ -267,16 +255,14 @@
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
 
-    const group = target.closest('.filter-group, [class*="filter-group"], .filter, .filter-wrap');
-    const sortGroup = getSortGroup();
-    if ((group && (group === sortGroup || isSortGroup(group))) ||
-        (target.closest('.el-select, [role="combobox"]') && sortGroup &&
-         sortGroup.contains(target))) {
+    const filterGroup = target.closest('.filter-group');
+    if (filterGroup && isSortGroup(filterGroup)) {
       sortDropdownOpen = true;
-      // Element UI may attach its popup after the initiating click.
+      // The popup is rendered after the select's click handler. Retry after
+      // Vue/Element UI has attached it; the observer covers later renders.
       requestAnimationFrame(injectRandomOption);
-      setTimeout(injectRandomOption, 60);
-      setTimeout(injectRandomOption, 180);
+      setTimeout(injectRandomOption, 80);
+      setTimeout(injectRandomOption, 220);
       return;
     }
 
@@ -290,14 +276,16 @@
         location.reload();
         return;
       }
-      setRandomMode(false);
-      sortDropdownOpen = false;
+      // A real option was selected in the open Sort popup.
+      if (item.closest('.el-select-dropdown')) {
+        setRandomMode(false);
+        sortDropdownOpen = false;
+      }
       return;
     }
 
-    if (!target.closest('.el-select-dropdown, [role="listbox"]')) {
-      // Do not clear the flag on pointerdown; the popup can be created after it.
-      if (event.type === 'click') sortDropdownOpen = false;
+    if (event.type === 'click' && !target.closest('.el-select-dropdown')) {
+      sortDropdownOpen = false;
     }
   }
 
