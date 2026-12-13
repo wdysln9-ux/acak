@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.9
+// @version      1.1.0
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -63,12 +63,28 @@
   }
 
   function getSortDropdownList() {
-    // The Sort click handler marks the native panel as active. Element UI
-    // mounts that panel under document.body, so append directly to its list.
+    // AniList's Element UI popup is mounted outside the filter group.
+    // While Sort is open, its dropdown is the visible select popup.
     if (!sortDropdownOpen) return null;
-    const list = document.querySelector('.el-select-dropdown__list');
+
+    const dropdowns = [...document.querySelectorAll('.el-select-dropdown')];
+    const visibleDropdowns = dropdowns.filter(dropdown => {
+      const style = window.getComputedStyle(dropdown);
+      const rect = dropdown.getBoundingClientRect();
+      return style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        Number(style.opacity) !== 0 &&
+        rect.width > 0 &&
+        rect.height > 0;
+    });
+
+    if (visibleDropdowns.length !== 1) return null;
+
+    const dropdown = visibleDropdowns[0];
+    const list = dropdown.querySelector('.el-select-dropdown__list');
     if (!list) return null;
-    sortDropdownElement = list.closest('.el-select-dropdown') || list;
+
+    sortDropdownElement = dropdown;
     return list;
   }
 
