@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.1
+// @version      1.0.2
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -45,9 +45,22 @@
   }
 
   function getSortGroup() {
-    for (const group of document.querySelectorAll('.filter-group')) {
-      const heading = group.querySelector('.group-header');
-      if (heading && heading.textContent.trim().toLowerCase() === 'sort') return group;
+    // AniList has changed parts of its filter markup over time. Prefer the
+    // known filter-group structure, but do not depend on one exact header node.
+    for (const group of document.querySelectorAll('.filter-group, [class*="filter-group"]')) {
+      const heading = group.querySelector('.group-header, .filter-title, label, h3, h4');
+      const headingText = heading?.textContent?.trim().toLowerCase() || '';
+      if (/^(sort|sort by|urutkan|urutkan berdasarkan)$/.test(headingText)) return group;
+      if (!heading && /(^|\\s)(sort|sort by)(\\s|$)/i.test(group.textContent || '')) return group;
+    }
+
+    // Fallback: locate a visible Sort label and walk up to its filter container.
+    for (const node of document.querySelectorAll('label, h3, h4, .group-header, .filter-title, span')) {
+      const value = node.textContent?.trim().toLowerCase();
+      if (value === 'sort' || value === 'sort by' || value === 'urutkan') {
+        const group = node.closest('.filter-group, [class*="filter-group"], .filter, .filter-wrap');
+        if (group) return group;
+      }
     }
     return null;
   }
@@ -64,8 +77,14 @@
 
   function injectRandomOption() {
     if (!sortDropdownOpen || !supportedRoute()) return;
-    for (const list of document.querySelectorAll('.el-select-dropdown__list')) {
+    const lists = document.querySelectorAll(
+      '.el-select-dropdown__list, [role="listbox"], .el-scrollbar__view'
+    );
+    for (const list of lists) {
       if (list.querySelector('[data-acak-option="true"]')) continue;
+      const hasSortChoices = /popularity|score|title|trending|favorites/i.test(list.textContent || '');
+      if (!hasSortChoices) continue;
+
       const item = document.createElement('li');
       item.className = 'el-select-dropdown__item';
       item.dataset.acakOption = 'true';
@@ -233,18 +252,21 @@
     }
   };
 
-  document.addEventListener('click', event => {
+  function handleSortInteraction(event) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
 
-    const group = target.closest('.filter-group');
+    const group = target.closest('.filter-group, [class*="filter-group"], .filter, .filter-wrap');
     if (group && group === getSortGroup()) {
       sortDropdownOpen = true;
+      // Element UI may attach its popup after the initiating click.
       requestAnimationFrame(injectRandomOption);
+      setTimeout(injectRandomOption, 60);
+      setTimeout(injectRandomOption, 180);
       return;
     }
 
-    const item = target.closest('.el-select-dropdown__item');
+    const item = target.closest('.el-select-dropdown__item, [role="option"]');
     if (sortDropdownOpen && item) {
       if (item.dataset.acakOption === 'true') {
         event.preventDefault();
@@ -259,8 +281,14 @@
       return;
     }
 
-    if (!target.closest('.el-select-dropdown')) sortDropdownOpen = false;
-  }, true);
+    if (!target.closest('.el-select-dropdown, [role="listbox"]')) {
+      // Do not clear the flag on pointerdown; the popup can be created after it.
+      if (event.type === 'click') sortDropdownOpen = false;
+    }
+  }
+
+  document.addEventListener('pointerdown', handleSortInteraction, true);
+  document.addEventListener('click', handleSortInteraction, true);
 
   const observer = new MutationObserver(() => {
     if (location.pathname !== lastPath) {
