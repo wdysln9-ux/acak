@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.2
+// @version      1.0.3
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -65,6 +65,13 @@
     return null;
   }
 
+  function isSortGroup(group) {
+    if (!group) return false;
+    const text = (group.querySelector('.group-header, .filter-title, label, h3, h4')?.textContent
+      || group.textContent || '').trim().toLowerCase();
+    return /(^|\\b)(sort|sort by|urutkan|pengurutan)(\\b|$)/i.test(text);
+  }
+
   function updateSortLabel() {
     if (!supportedRoute() || !isRandomMode()) return;
     const input = getSortGroup()?.querySelector('.el-input__inner');
@@ -82,7 +89,11 @@
     );
     for (const list of lists) {
       if (list.querySelector('[data-acak-option="true"]')) continue;
-      const hasSortChoices = /popularity|score|title|trending|favorites/i.test(list.textContent || '');
+      const optionText = [...list.querySelectorAll('.el-select-dropdown__item, [role="option"], li')]
+        .map(option => option.textContent?.trim().toLowerCase() || '')
+        .join(' ');
+      const hasSortChoices = /popularity|popularitas|score|rating|skor|title|judul|trending|favorites|favorit/i
+        .test(optionText || list.textContent || '');
       if (!hasSortChoices) continue;
 
       const item = document.createElement('li');
@@ -257,7 +268,10 @@
     if (!target) return;
 
     const group = target.closest('.filter-group, [class*="filter-group"], .filter, .filter-wrap');
-    if (group && group === getSortGroup()) {
+    const sortGroup = getSortGroup();
+    if ((group && (group === sortGroup || isSortGroup(group))) ||
+        (target.closest('.el-select, [role="combobox"]') && sortGroup &&
+         sortGroup.contains(target))) {
       sortDropdownOpen = true;
       // Element UI may attach its popup after the initiating click.
       requestAnimationFrame(injectRandomOption);
