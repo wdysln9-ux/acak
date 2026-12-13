@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.4
+// @version      1.0.5
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -17,6 +17,7 @@
   const randomStates = new Map();
   const originalFetch = window.fetch.bind(window);
   let sortDropdownOpen = false;
+  let sortDropdownElement = null;
   let lastPath = location.pathname;
 
   function supportedRoute() {
@@ -45,13 +46,11 @@
   }
 
   function getSortGroup() {
-    // AniList's filter panel uses .filter-group > .group-header.
-    // Read the header specifically; searching every label inside the group
-    // can accidentally match a child control instead of the Sort heading.
+    // Match the actual AniList Sort control, not any generic filter group.
     for (const group of document.querySelectorAll('.filter-group')) {
       const header = group.querySelector('.group-header');
-      const value = header?.textContent?.trim().toLowerCase();
-      if (value === 'sort' || value === 'urutkan') return group;
+      const select = group.querySelector('.el-select');
+      if (header && /^sort$/i.test(header.textContent.trim()) && select) return group;
     }
     return null;
   }
@@ -59,8 +58,17 @@
   function isSortGroup(group) {
     if (!group?.classList?.contains('filter-group')) return false;
     const header = group.querySelector('.group-header');
-    const value = header?.textContent?.trim().toLowerCase();
-    return value === 'sort' || value === 'urutkan';
+    return !!header && /^sort$/i.test(header.textContent.trim()) &&
+      !!group.querySelector('.el-select');
+  }
+
+  function cacheSortDropdown() {
+    const group = getSortGroup();
+    const select = group?.querySelector('.el-select');
+    // Element UI relocates the popup into document.body when opened. Keep
+    // the original DOM reference before that relocation happens.
+    const dropdown = select?.querySelector('.el-select-dropdown');
+    if (dropdown) sortDropdownElement = dropdown;
   }
 
   function updateSortLabel() {
@@ -76,24 +84,26 @@
   function injectRandomOption() {
     if (!sortDropdownOpen || !supportedRoute()) return;
 
-    // Element UI teleports its popup under document.body. Only inspect the
-    // currently visible select popup, not hidden dropdowns belonging to filters.
-    const dropdowns = document.querySelectorAll('.el-select-dropdown');
-    for (const dropdown of dropdowns) {
-      if (dropdown.getClientRects().length === 0 || dropdown.style.display === 'none') continue;
-      const list = dropdown.querySelector('.el-select-dropdown__list');
-      if (!list || list.querySelector('[data-acak-option="true"]')) continue;
-
-      const item = document.createElement('li');
-      item.className = 'el-select-dropdown__item';
-      item.dataset.acakOption = 'true';
-      item.setAttribute('role', 'option');
-      const span = document.createElement('span');
-      span.textContent = RANDOM_LABEL;
-      item.appendChild(span);
-      if (isRandomMode()) item.classList.add('is-selected');
-      list.appendChild(item);
+    cacheSortDropdown();
+    let dropdown = sortDropdownElement;
+    if (!dropdown || !dropdown.isConnected) {
+      dropdown = [...document.querySelectorAll('.el-select-dropdown')]
+        .find(element => element.getClientRects().length > 0) || null;
     }
+    if (!dropdown) return;
+
+    const list = dropdown.querySelector('.el-select-dropdown__list');
+    if (!list || list.querySelector('[data-acak-option="true"]')) return;
+
+    const item = document.createElement('li');
+    item.className = 'el-select-dropdown__item';
+    item.dataset.acakOption = 'true';
+    item.setAttribute('role', 'option');
+    const span = document.createElement('span');
+    span.textContent = RANDOM_LABEL;
+    item.appendChild(span);
+    if (isRandomMode()) item.classList.add('selected');
+    list.appendChild(item);
   }
 
   function shuffle(items) {
@@ -257,6 +267,7 @@
 
     const filterGroup = target.closest('.filter-group');
     if (filterGroup && isSortGroup(filterGroup)) {
+      cacheSortDropdown();
       sortDropdownOpen = true;
       // The popup is rendered after the select's click handler. Retry after
       // Vue/Element UI has attached it; the observer covers later renders.
@@ -296,7 +307,9 @@
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
       sortDropdownOpen = false;
+      sortDropdownElement = null;
     }
+    cacheSortDropdown();
     updateSortLabel();
     injectRandomOption();
   });
