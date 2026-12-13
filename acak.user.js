@@ -51,7 +51,7 @@
       const heading = group.querySelector('.group-header, .filter-title, label, h3, h4');
       const headingText = heading?.textContent?.trim().toLowerCase() || '';
       if (/^(sort|sort by|urutkan|urutkan berdasarkan)$/.test(headingText)) return group;
-      if (!heading && /(^|\\s)(sort|sort by)(\\s|$)/i.test(group.textContent || '')) return group;
+      if (!heading && /(^|\s)(sort|sort by)(\s|$)/i.test(group.textContent || '')) return group;
     }
 
     // Fallback: locate a visible Sort label and walk up to its filter container.
