@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.0
+// @version      1.0.1
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -64,9 +64,8 @@
 
   function injectRandomOption() {
     if (!sortDropdownOpen || !supportedRoute()) return;
-    const lists = document.querySelectorAll('.el-select-dropdown__list');
-    for (const list of lists) {
-      if (list.querySelector('[data-ac ak-option]')) continue;
+    for (const list of document.querySelectorAll('.el-select-dropdown__list')) {
+      if (list.querySelector('[data-acak-option="true"]')) continue;
       const item = document.createElement('li');
       item.className = 'el-select-dropdown__item';
       item.dataset.acakOption = 'true';
@@ -84,7 +83,6 @@
       const j = Math.floor(Math.random() * (i + 1));
       [items[i], items[j]] = [items[j], items[i]];
     }
-    return items;
   }
 
   function stableStringify(value) {
@@ -112,15 +110,22 @@
     });
   }
 
-  function makeRequestWithBody(input, init, bodyText) {
+  function requestPage(input, init, requestBody, page) {
+    const body = JSON.stringify({
+      ...requestBody,
+      variables: { ...requestBody.variables, page }
+    });
     if (input instanceof Request) {
-      return originalFetch(new Request(input, { ...init, method: 'POST', body: bodyText }));
+      return originalFetch(new Request(input, { ...init, method: 'POST', body }));
     }
-    return originalFetch(input, { ...init, method: 'POST', body: bodyText });
+    return originalFetch(input, { ...init, method: 'POST', body });
   }
 
   function chooseUnusedPage(state) {
-    if (!state.totalPages || state.totalPages < 2) return 1;
+    if (!state.totalPages || state.totalPages < 2) {
+      state.used.add(1);
+      return 1;
+    }
     if (state.used.size >= state.totalPages) state.used.clear();
     const available = [];
     for (let page = 1; page <= state.totalPages; page += 1) {
@@ -132,60 +137,65 @@
   }
 
   async function readBody(input, init) {
-    if (init?.body && typeof init.body === 'string') return init.body;
+    if (typeof init?.body === 'string') return init.body;
     if (input instanceof Request) {
       try { return await input.clone().text(); } catch { return null; }
     }
     return null;
   }
 
-  async function randomizeGraphQL(input, init, bodyText, requestBody) {
+  async function randomizeGraphQL(input, init, requestBody) {
     const variables = requestBody.variables;
-    if (!variables || !Number.isFinite(Number(variables.page))) return originalFetch(input, init);
+    if (!variables || !Number.isFinite(Number(variables.page))) {
+      return originalFetch(input instanceof Request ? input.clone() : input, init);
+    }
 
     const logicalPage = Math.max(1, Number(variables.page));
     const signatureVariables = { ...variables };
     delete signatureVariables.page;
     const stateKey = location.pathname + '|' + stableStringify(signatureVariables);
-    let state = randomStates.get(stateKey);
 
+    let state = randomStates.get(stateKey);
     if (logicalPage === 1 || !state) {
       state = { used: new Set(), totalPages: 0 };
       randomStates.set(stateKey, state);
     }
 
-    const firstResponse = await originalFetch(input, init);
-    let firstPayload;
-    try { firstPayload = await firstResponse.clone().json(); } catch { return firstResponse; }
+    let response;
+    let payload;
 
-    const firstPage = getPageData(firstPayload);
-    const firstInfo = firstPage?.pageInfo;
-    const total = Number(firstInfo?.total);
-    const perPage = Number(firstInfo?.perPage) || Number(variables.perPage) || 1;
-    if (Number.isFinite(total) && total >= 0) {
-      state.totalPages = Math.max(1, Math.ceil(total / perPage));
-    }
+    // The first request discovers the filtered result count. Later pages can
+    // go directly to a randomly selected physical page.
+    if (!state.totalPages) {
+      const probeBody = {
+        ...requestBody,
+        variables: { ...variables, page: 1 }
+      };
+      const probeInput = input instanceof Request
+        ? new Request(input, { ...init, method: 'POST', body: JSON.stringify(probeBody) })
+        : input;
+      const probeInit = input instanceof Request
+        ? undefined
+        : { ...init, method: 'POST', body: JSON.stringify(probeBody) };
 
-    // Page one is used to discover the filtered result count. Then choose a
-    // random physical page while keeping AniList's logical pagination intact.
-    let actualPage;
-    if (logicalPage === 1) {
-      actualPage = chooseUnusedPage(state);
-    } else {
-      if (!state.totalPages) return firstResponse;
-      actualPage = chooseUnusedPage(state);
-    }
-
-    let payload = firstPayload;
-    let response = firstResponse;
-
-    if (actualPage !== logicalPage) {
-      const nextVariables = { ...variables, page: actualPage };
-      const nextBody = { ...requestBody, variables: nextVariables };
-      response = await makeRequestWithBody(input, init, JSON.stringify(nextBody));
+      response = await originalFetch(probeInput, probeInit);
       try { payload = await response.clone().json(); } catch { return response; }
-    } else {
-      state.used.add(actualPage);
+
+      const pageData = getPageData(payload);
+      const info = pageData?.pageInfo;
+      const total = Number(info?.total);
+      const perPage = Number(info?.perPage) || Number(variables.perPage) || 1;
+      if (Number.isFinite(total) && total >= 0) {
+        state.totalPages = Math.max(1, Math.ceil(total / perPage));
+      } else {
+        state.totalPages = 1;
+      }
+    }
+
+    const actualPage = chooseUnusedPage(state);
+    if (actualPage !== 1 || logicalPage !== 1 || !payload) {
+      response = await requestPage(input, init, requestBody, actualPage);
+      try { payload = await response.clone().json(); } catch { return response; }
     }
 
     const pageData = getPageData(payload);
@@ -194,7 +204,7 @@
     shuffle(pageData.media);
     if (pageData.pageInfo) {
       pageData.pageInfo.currentPage = logicalPage;
-      if (state.totalPages) pageData.pageInfo.hasNextPage = logicalPage < state.totalPages;
+      pageData.pageInfo.hasNextPage = logicalPage < state.totalPages;
     }
     return makeResponse(payload, response);
   }
@@ -216,10 +226,10 @@
     }
 
     try {
-      return await randomizeGraphQL(input, init, bodyText, requestBody);
+      return await randomizeGraphQL(input, init, requestBody);
     } catch (error) {
       console.warn('[AniList Acak] Random sorting failed; using AniList response:', error);
-      return originalFetch(input, init);
+      return originalFetch(input instanceof Request ? input.clone() : input, init);
     }
   };
 
@@ -244,7 +254,6 @@
         location.reload();
         return;
       }
-      // A native sort option was chosen: hand control back to AniList.
       setRandomMode(false);
       sortDropdownOpen = false;
       return;
