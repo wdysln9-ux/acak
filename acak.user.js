@@ -116,7 +116,7 @@
       variables: { ...requestBody.variables, page }
     });
     if (input instanceof Request) {
-      return originalFetch(new Request(input, { ...init, method: 'POST', body }));
+      return originalFetch(new Request(input.clone(), { ...init, method: 'POST', body }));
     }
     return originalFetch(input, { ...init, method: 'POST', body });
   }
@@ -172,7 +172,7 @@
         variables: { ...variables, page: 1 }
       };
       const probeInput = input instanceof Request
-        ? new Request(input, { ...init, method: 'POST', body: JSON.stringify(probeBody) })
+        ? new Request(input.clone(), { ...init, method: 'POST', body: JSON.stringify(probeBody) })
         : input;
       const probeInit = input instanceof Request
         ? undefined
