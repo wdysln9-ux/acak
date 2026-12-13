@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AniList - Sort Acak
 // @namespace    https://github.com/wdysln9-ux/acak
-// @version      1.0.6
+// @version      1.0.7
 // @description  Adds an Acak option to AniList's native Anime and Manga sort menu.
 // @author       wdysln9-ux
 // @match        https://anilist.co/*
@@ -62,47 +62,23 @@
       !!group.querySelector('.el-select');
   }
 
-  function cacheSortDropdown() {
-    // Never keep a hidden/stale Element UI popup. The popup can be teleported
-    // to body and remain connected after it closes.
-    sortDropdownElement = findVisibleSortDropdown();
-    return sortDropdownElement;
+  function getSortDropdownList() {
+    // Work only inside the native Sort control. Do not scan document.body
+    // for a dropdown or guess which popup belongs to Sort.
+    const group = getSortGroup();
+    if (!group) return null;
+    const select = group.querySelector('.el-select');
+    if (!select) return null;
+
+    const dropdown = select.querySelector('.el-select-dropdown');
+    if (!dropdown) return null;
+
+    sortDropdownElement = dropdown;
+    return dropdown.querySelector('.el-select-dropdown__list');
   }
 
-  const SORT_OPTION_NAMES = new Set([
-    'popularity', 'score', 'average score', 'title', 'trending',
-    'favorites', 'favourites', 'start date', 'release date',
-    'updated at', 'updated', 'popularity desc', 'score desc'
-  ]);
-
-  function findVisibleSortDropdown() {
-    const candidates = [...document.querySelectorAll(
-      '.el-select-dropdown, .el-popper .el-select-dropdown'
-    )].filter(dropdown => {
-      const style = getComputedStyle(dropdown);
-      return style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        dropdown.getClientRects().length > 0 &&
-        dropdown.querySelector('.el-select-dropdown__list');
-    });
-
-    let best = null;
-    let bestScore = 0;
-    for (const dropdown of candidates) {
-      const items = [...dropdown.querySelectorAll(
-        '.el-select-dropdown__list > .el-select-dropdown__item'
-      )];
-      const names = items.map(item =>
-        (item.textContent || '').trim().toLowerCase()
-      );
-      const score = names.reduce((total, name) =>
-        total + (SORT_OPTION_NAMES.has(name) ? 1 : 0), 0);
-      if (score > bestScore) {
-        best = dropdown;
-        bestScore = score;
-      }
-    }
-    return bestScore >= 2 ? best : null;
+  function cacheSortDropdown() {
+    getSortDropdownList();
   }
 
   function updateSortLabel() {
@@ -116,13 +92,11 @@
   }
 
   function injectRandomOption() {
-    if (!sortDropdownOpen || !supportedRoute()) return;
+    if (!supportedRoute()) return;
 
-    const dropdown = findVisibleSortDropdown();
-    if (!dropdown) return;
-    sortDropdownElement = dropdown;
-
-    const list = dropdown.querySelector('.el-select-dropdown__list');
+    // Insert into the list owned by the Sort component itself. This runs as
+    // soon as Element UI creates its dropdown, even before it is displayed.
+    const list = getSortDropdownList();
     if (!list || list.querySelector('[data-acak-option="true"]')) return;
 
     const item = document.createElement('li');
@@ -133,8 +107,6 @@
     span.textContent = RANDOM_LABEL;
     item.appendChild(span);
     if (isRandomMode()) item.classList.add('selected');
-
-    // Place it at the end of the actual Sort options list.
     list.appendChild(item);
   }
 
